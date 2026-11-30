@@ -25,11 +25,11 @@ Proyecto del curso TEL-328 Procesamiento Digital de Imágenes (UTFSM, 2026).
 
 | | |
 |---|---|
-| Sistema | Windows 10 u 11, probado desde un Pentium con 4 GB de RAM, o Linux, probado en Fedora |
+| Sistema | Windows 10 u 11 (recomendado, para usar la GPU AMD con DirectML), o Linux, probado en Fedora |
 | Python | 3.10 o superior |
 | Pantalla | 1366 × 768 o más |
-| Espacio | Unos 50 MB la carpeta del proyecto y unos 200 MB más al instalar |
-| Internet | Solo la primera vez, para descargar NumPy, OpenCV y Pillow |
+| Espacio | Unos 50 MB la carpeta del proyecto, unos 200 MB más al instalar y unos 30 MB para el modelo YOLO |
+| Internet | Solo la primera vez, para descargar NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime-directml` |
 
 Todo lo que instala PanelClean queda dentro de su propia carpeta (en `.venv`). No modifica el Python del sistema.
 
@@ -216,10 +216,12 @@ Al elegir un PDF, PanelClean pregunta qué páginas abrir: por ejemplo `1-20`, o
 
 ## 7. Detectar texto
 
-**Detectar texto** busca el texto de toda la página en dos pasos:
+**Detectar texto** usa el detector YOLO activo, un modelo entrenado con páginas de manga reales y casos difíciles generados localmente:
 
-1. Propone como candidatos los bloques oscuros que el papel rodea por completo (la misma búsqueda de **Ajustar al texto**), probando varios tamaños de letra. Así aparece casi todo el texto de los globos, pero también trozos de dibujo.
-2. Un modelo entrenado con páginas de manga reales decide, para cada candidato, qué tan seguro está de que es texto. Para eso mira 17 medidas del bloque: el grosor y la regularidad de los trazos, cuánto se parecen las piezas entre sí, si forman columnas o renglones, cuánto papel blanco hay alrededor, si está dentro de un globo, entre otras. Si varios candidatos se solapan, queda el bloque más completo.
+1. El modelo mira la página completa y propone directamente un rectángulo por bloque de texto. No depende de que el papel rodee a las letras, así que puede proponer diálogos sobre dibujo, letras pequeñas y texto claro sobre fondo oscuro.
+2. Funciona a 960 × 960 px con `onnxruntime`. En Windows usa la GPU AMD mediante DirectML; en Linux cae a CPU. Si no propone ninguna región, PanelClean recurre al detector clásico de rasgos como respaldo.
+
+Los rectángulos propuestos se muestran igual que antes: seguros en malva y dudosos en naranja. El detector clásico (`modelo_texto.yml`) sigue disponible como respaldo; el detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
 
 ![Detectar texto en una página real: en malva, el texto seguro; en naranja, lo dudoso](docs/manual/detectar_texto.png)
 
@@ -231,7 +233,7 @@ Con todo el texto marcado, la página queda así:
 
 ![Página real limpiada con Detectar texto y Limpiar todas](docs/manual/pagina_real_limpia.png)
 
-**Qué esperar.** El detector aprendió sobre todo con manga en japonés. En páginas de OpenMantra encuentra cerca de 9 de cada 10 textos, pero **en una serie en español que no había visto encontró el 64 %** con confianza suficiente para limpiar solo, y el 74 % después de enseñarle otras páginas de esa misma serie (casi todo lo que propuso era texto). Con esa serie se ajustó el detector, así que con otra puede irle algo peor. Las cifras están en los [resultados de la evaluación](evaluacion/resultados/resumen.md). Lo que más se le escapa son las palabras sueltas muy chicas («¡HOP!»), los puntos suspensivos solos y las letras que tocan el borde del globo. El texto sobre dibujo y el de globos oscuros casi nunca se propone. Para todos esos, haz clic en el globo o marca la zona a mano.
+**Qué esperar.** El detector YOLO rinde mejor que el clásico en los casos difíciles. En la validación del último modelo dio precisión 0.952, recall 0.912 y mAP50 0.956. En las 10 páginas de prueba difíciles, 156 de 178 cajas anotadas quedan cubiertas por una predicción con al menos la mitad de la caja. Como referencia histórica, el detector clásico encontró el 64 % y el 73 % del texto en dos series en español que no había visto. Lo que aún se escapa son letras muy pequeñas separadas del bloque, algo de texto sobre dibujo y algunos caracteres blancos sobre negro. Para esos casos, haz clic sobre el globo o marca la zona a mano. Las cifras del detector clásico siguen en los [resultados de la evaluación](evaluacion/resultados/resumen.md); las del YOLO están en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
 
 ### Enseñarle tus páginas al detector
 
@@ -291,18 +293,18 @@ Se abren con **Ajustes avanzados** en el panel izquierdo. Después de cambiar un
 
 ## 10. Limitaciones conocidas
 
-PanelClean es una beta. Estas son sus limitaciones medidas; el detalle está en [`evaluacion/resultados/resumen.md`](evaluacion/resultados/resumen.md).
+PanelClean es una beta. Estas son sus limitaciones medidas; el detalle está en [`evaluacion/resultados/resumen.md`](evaluacion/resultados/resumen.md) y en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
 
-- **Tramas y degradados.** El inpainting no reproduce bien un patrón regular: donde estaban las letras queda una zona más clara o borrosa.
+- **Tramas y degradados.** El inpainting clásico no reproduce bien un patrón regular. Se añadió el método **Relleno por textura**, que copia un parche vecino parecido, pero en tramas finas reales todavía puede notarse. Revisa siempre la máscara en rosa.
 
   ![De cerca: el globo con trama antes y después](docs/manual/detalle_globo_trama.png)
 
-- **Texto sobre dibujo.** La máscara confunde con letras los trazos de dibujo de grosor parecido (sección 5), y cuando las letras tienen un borde blanco suele quedar su silueta. Es el caso con peores resultados en las pruebas.
-- **Letras blancas sobre fondo negro.** No se detectan: la máscara busca tinta oscura. (El texto negro con borde blanco sobre un fondo oscuro sí se detecta.)
-- **Ajustar al texto.** Solo encuentra texto rodeado de papel. Con texto sobre dibujo usa el rectángulo tal cual, y a veces suma una región chica sobre dibujo encerrado por papel (sección 4, paso 2).
-- **Detectar texto.** Aprendió sobre todo con manga en japonés. En una serie en español que no había visto encontró el 64 % del texto: revisa lo naranja, haz clic en lo que falte o enséñale tus páginas (sección 7). Si la página tiene una sombra fuerte (una foto, el lomo de un tomo), la detección automática pierde cerca de la mitad del texto; los clics siguen funcionando.
-- **Clasificación del fondo.** Acierta bien en papel liso, pero con tramas finas reales se equivoca más que con dibujo. Revisa la clase en el panel Selección.
-- **Restos.** En algunos globos queda un moteado gris muy tenue donde estaban las letras, sobre todo en páginas con mucha compresión JPEG. Se nota al mirar de cerca y se borra con **Añadir máscara** o subiendo la **Expansión**. También pueden quedar signos muy pequeños sin borrar (sección 5).
+- **Texto sobre dibujo.** YOLO lo propone mucho mejor que el detector clásico, pero la máscara sigue confundiendo con letras los trazos de grosor parecido (sección 5). Los fondos «Complejo / revisar» no se limpian solos: revisión manual.
+- **Letras blancas sobre fondo negro.** El detector YOLO ya las detecta en gran parte; antes no se detectaban. Todavía pueden escaparse algunos caracteres muy pequeños. El detector clásico sigue sin verlas.
+- **Ajustar al texto.** Es la búsqueda del detector clásico: solo encuentra texto rodeado de papel. Con YOLO no hace falta para los bloques que propone; sí sirve para recuperar un globo que falte.
+- **Detectar texto.** El detector clásico aprendió sobre todo con manga en japonés: en dos series en español que no había visto encontró el 64 % y el 73 % del texto. El detector YOLO activo dio precisión 0.952, recall 0.912 y mAP50 0.956 en su validación, y cubre 156 de 178 cajas anotadas en las 10 páginas difíciles. Revisa lo naranja, haz clic en lo que falte o enséñale tus páginas (sección 7).
+- **Clasificación del fondo.** Acierta bien en papel liso; con tramas finas reales revisa la clase y el método en el panel Selección.
+- **Restos.** La máscara ahora conserva mejor los trazos finos, pero en páginas con mucha compresión JPEG pueden quedar signos muy pequeños sin borrar o un moteado tenue (sección 5).
 
 ## 11. Solución de problemas
 

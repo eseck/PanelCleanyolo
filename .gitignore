@@ -1,9 +1,10 @@
-# Entorno de Python creado por los lanzadores
+# Entornos de Python creados por los lanzadores o por el entrenamiento YOLO
 .venv/
+.venv_yolo/
 __pycache__/
 *.pyc
 
-# Archivos temporales de Excel / Office (aparecen mientras un archivo está abierto)
+# Archivos temporales de Office (aparecen mientras un archivo está abierto)
 ~$*
 
 # Pares de ejemplo que guarda «python -m evaluacion.sinteticos»
@@ -11,3 +12,31 @@ pares_ejemplo/
 
 # Dónde está en este equipo cada serie marcada con «python -m evaluacion.marcar»
 evaluacion/carpetas_locales.json
+
+# Datos de terceros y derivados locales: NO subir a un repositorio público
+datasets/Manga109_released_2026_05_21/
+datasets/yolo_manga/
+imagenes_dificiles/
+runs/
+evaluacion/candidatos_manga109.csv.gz
+evaluacion/candidatos_manga109.meta.json
+evaluacion/candidatos_sinteticos_dificiles.csv.gz
+evaluacion/candidatos_sinteticos_dificiles.meta.json
+evaluacion/resultados/*.png
+
+# Modelos y pesos generados localmente (se conserva solo el detector clásico versionado)
+panelclean/*.onnx
+panelclean/modelo_texto_*.yml
+panelclean/modelo_texto.bak.yml
+!panelclean/modelo_texto.yml
+*.pt
+evaluacion/resultados/sintetico_dificil/
+
+# Temporales del trabajo
+*.tmp
+panel_out.txt
+test_out.txt
+test_output.txt
+tmp_plan_cambios.txt
+changes_summary.txt
+final_status.txt

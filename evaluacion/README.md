@@ -94,6 +94,44 @@ MARCAR_WINDOWS.bat                                   # Windows (o arrastrar enci
 
 Al cerrar, la ventana ofrece entrenar (`python -m evaluacion.entrenar_detector`). El informe muestra, por serie, los **candidatos** (qué parte del texto llega a proponerse: si es bajo, entrenar no lo arregla) y la precisión, el recall y el F1 sin haber visto esa serie.
 
+## Manga109 como dataset adicional
+
+Manga109 **no se usa por defecto**: sin opciones, `entrenar_detector.py` sigue leyendo solo `datasets/open-mantra` y guarda `panelclean/modelo_texto.yml`. Para convertir sus anotaciones XML al JSON que entiende el proyecto (lo necesita la revisión; el entrenamiento lee el XML directamente):
+
+```bash
+.venv\Scripts\python -m evaluacion.manga109
+```
+
+Escribe `datasets/Manga109_released_2026_05_21/annotation.json` con las mismas claves que `annotation.json` de OpenMantra. Convierte `<text>` en cajas `x/y/w/h`, conserva el japonés en `text_ja` y guarda las onomatopeyas de `annotations_COO/` en `ignorar` (no se cuentan como texto, igual que en las páginas marcadas con `marcar.py`). Se omiten las 17 páginas anotadas que no tienen JPG.
+
+Para revisar el detector ya entrenado sobre una muestra de páginas convertidas, sin cambiar el modelo:
+
+```bash
+.venv\Scripts\python -m evaluacion.revisar_manga109 --paginas 109
+```
+
+Informa precisión y recall separando textos dentro/fuera de globo y dentro/fuera de zona de papel claro, además de cuántas onomatopeyas quedan marcadas por error. Guarda una lámina en `resultados/manga109_revision.png`.
+
+Para **entrenar también con Manga109**:
+
+```bash
+.venv\Scripts\python -m evaluacion.entrenar_detector --manga109
+```
+
+Por defecto toma 10 libros elegidos con la semilla 2026, reserva 1 solo para medir y guarda el resultado en `panelclean/modelo_texto_manga109.yml`: **no sobrescribe el modelo oficial**. Las medidas de esos libros se guardan en `candidatos_manga109.csv.gz`, con firma propia, así que no se mezclan con la caché de OpenMantra. Se usan las cuatro variantes habituales (original, traspuesta, renglones y escaneo chico); Manga109 no trae traducción al inglés, así que la variante de renglones conserva las cajas japonesas. Las onomatopeyas de `ignorar` se transforman igual, para no aprenderlas como texto. Para cambiar el tamaño del subconjunto o forzar una nueva medición:
+
+```bash
+.venv\Scripts\python -m evaluacion.entrenar_detector --manga109 --manga109-libros 20 --manga109-reservadas 2 --manga109-recalcular
+```
+
+Para revisar ese modelo sin reemplazar el oficial:
+
+```bash
+.venv\Scripts\python -m evaluacion.revisar_manga109 --paginas 109 --modelo panelclean/modelo_texto_manga109.yml
+```
+
+La app carga siempre `panelclean/modelo_texto.yml` (`vision.cargar_modelo()`), así que para probar el modelo Manga109 en la interfaz hay que copiarlo a esa ruta **solo si quieres reemplazar el oficial**; guarda antes una copia del original. La licencia de Manga109 es solo académica y prohíbe redistribuir los datos: no subir el dataset ni el JSON derivado a un repositorio público.
+
 ## Archivos
 
 | Archivo | Contenido |
@@ -104,7 +142,9 @@ Al cerrar, la ventana ofrece entrenar (`python -m evaluacion.entrenar_detector`)
 | `calibrar_selector.py` | Calcula los umbrales del selector y su validación cruzada por obra (`python -m evaluacion.calibrar_selector`) |
 | `etiquetar.py` | Ventana para etiquetar regiones reales |
 | `muestreo.py` | Estratos, orden de etiquetado y pesos |
-| `entrenar_detector.py` | Arma los candidatos, mide el detector con validación cruzada por obra y guarda el modelo |
+| `entrenar_detector.py` | Arma los candidatos, mide el detector con validación cruzada por obra y guarda el modelo. `--manga109` suma un subconjunto y guarda `modelo_texto_manga109.yml` |
+| `manga109.py` | Convierte `annotations/*.xml` de Manga109 al `annotation.json` del proyecto, con onomatopeyas en `ignorar` |
+| `revisar_manga109.py` | Mide el detector actual sobre una muestra de Manga109 y guarda `resultados/manga109_revision.png` |
 | `horizontales.py` | Páginas de OpenMantra con los globos traducidos en renglones (datos de entrenamiento simulados) |
 | `marcar.py`, `cajas.py` | Programa para marcar el texto de páginas propias, y el formato en que se guarda |
 | `candidatos.csv.gz` | Candidatos de OpenMantra con sus medidas y si son texto, comprimido (se genera solo) |

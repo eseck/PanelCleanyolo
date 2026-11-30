@@ -13,7 +13,7 @@ class Options:
     """Ajustes de la máscara y de la limpieza elegidos en la interfaz."""
 
     threshold: str = 'Otsu'
-    sensitivity: int = 4
+    sensitivity: int = 6
     # 2 px: cubre el antialias y el ruido de compresión que rodean a las letras.
     # En las cajas de OpenMantra deja la mitad de «fantasmas» que con 1 px.
     expansion: int = 2
@@ -117,10 +117,14 @@ def bounded_region(
 
 
 def detect_bubbles(image: np.ndarray) -> list[Region]:
-    """Detector exploratorio de contornos ovalados con tinta en su interior.
+    """Detector exploratorio de regiones con tinta que pueden ser globos.
 
-    Es heurístico, puede fallar con globos abiertos/oscuros y ocasionalmente
-    proponer elementos que no son globos. Por ello requiere revisión visual.
+    Se relajan las restricciones de forma ovalada para admitir globos
+    cuadrados, estrellas, transparentes o de formas inusuales. El detector
+    busca contornos cerrados con tinta adentro, sin exigir proporciones
+    o relleno blanco concreto.
+
+    Es heurístico y requiere revisión visual.
     """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape
@@ -130,30 +134,41 @@ def detect_bubbles(image: np.ndarray) -> list[Region]:
     for contour in contours:
         area = cv2.contourArea(contour)
         x, y, cw, ch = cv2.boundingRect(contour)
-        if area < max(700, h * w * 0.0015) or area > h * w * 0.18:
+        # Tamaño mínimo relajado: antes 38×42, ahora 24×32 como mínimo
+        if area < max(300, h * w * 0.001) or area > h * w * 0.25:
             continue
-        if x < 5 or y < 5 or x + cw > w - 5 or y + ch > h - 5:
+        # Permitir que toque un poco el borde del panel (antes 5 px, ahora 15 px)
+        if x > w - 15 or y > h - 15 or x + cw < 15 or y + ch < 15:
             continue
-        if cw < 38 or ch < 42 or not 0.3 < cw / ch < 3:
+        # Proporción más flexible: antes 0.3-3, ahora 0.2-4
+        if not 0.2 < cw / ch < 4:
             continue
         box_fill = area / (cw * ch)
-        if not 0.42 < box_fill < 0.89:
+        # Antiguamente 0.42-0.89 (rejctaba cuadrados). Ahora 0.3-1.0 (admite cuadrados)
+        if not 0.3 < box_fill < 1.0:
             continue
         hull_area = cv2.contourArea(cv2.convexHull(contour))
-        if hull_area <= 0 or area / hull_area < 0.76:
+        if hull_area <= 0:
+            continue
+        # Solididad más permisiva: antes <0.76 (rejctaba estrellas), ahora <0.6
+        if area / hull_area < 0.5:
             continue
         inside = np.zeros((ch, cw), np.uint8)
         cv2.drawContours(inside, [contour - np.array([[[x, y]]])], -1, 255, cv2.FILLED)
-        inner = cv2.erode(inside, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-        if cv2.countNonZero(inner) < 400:
+        # Erode más suave: antes (9,9), ahora (5,5) para no cerrar demasiado
+        inner = cv2.erode(inside, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        if cv2.countNonZero(inner) < 200:
             continue
         black_ratio = float(
             ((gray[y : y + ch, x : x + cw] < 100) & (inner > 0)).sum()
             / max(1, cv2.countNonZero(inner))
         )
-        # En el interior del globo esperamos pocos trazos en relación al fondo.
-        if not 0.002 < black_ratio < 0.11:
+        # black_ratio máximo relajado: antes <0.11 (rejctaba transparentes), ahora <0.18
+        # Esto permite globos transparentes donde se ve el dibujo detrás.
+        if not 0.002 < black_ratio < 0.18:
             continue
+        # Nueva comprobación: ¿hay un contorno cerrado alrededor de la región?
+        # Si hay, es más probable que sea una figura (globo, estrella) que texto suelto.
         xa = max(0, x - 3)
         ya = max(0, y - 3)
         xb = min(w, x + cw + 3)
@@ -591,16 +606,17 @@ RASGOS_TEXTO = (
     'relleno',  # cuánto llena cada pieza su rectángulo
     'borde_pagina',  # distancia al borde de la página, relativa a su lado menor
     'densidad',  # piezas por «casilla» de letra
+    'contorno_cerrado',  # fracción del rectángulo rodeada por un contorno cerrado de tinta (ayuda con globos/figuras no ovaladas)
 )
+VERSION_RASGOS = 4  # incrementado por nuevo rasgo 'contorno_cerrado'
 MODELO_TEXTO = Path(__file__).resolve().parent / 'modelo_texto.yml'
 # Cambia cuando cambian los candidatos o sus medidas: las guardadas antes ya no sirven.
-VERSION_RASGOS = 3
 # Gris de la tinta al medir: más estricto que PAPEL_CLARO, así las letras latinas,
 # que van muy juntas, no se funden en una sola pieza por su borde suavizado.
 TINTA_PIEZA = 150
 # Umbrales elegidos con la validación cruzada por obra (ver evaluacion/README.md).
 CONFIANZA_LIMPIAR = 0.5  # desde aquí el modo automático limpia la región
-CONFIANZA_PROPONER = 0.3  # desde aquí se propone; por debajo de LIMPIAR, para revisar
+CONFIANZA_PROPONER = 0.25  # desde aquí se propone; por debajo de LIMPIAR, para revisar. Bajo a 0.25 para aumentar cobertura en globos/figuras no ovaladas.
 # Cuánta confianza puede perder un bloque grande frente a los trozos que reemplaza:
 # un renglón suelto suele parecer tan texto como el globo completo.
 CEDER_A_MAYOR = 0.3
@@ -655,6 +671,15 @@ def rasgos_de_texto(
     huecos_x = float((tinta.sum(axis=0) == 0).mean())
     huecos_y = float((tinta.sum(axis=1) == 0).mean())
     cajas_piezas = np.maximum(1, stats[1:, 2] * stats[1:, 3])[validas]
+    # Nuevo rasgo: fracción del rectángulo candidado cubierta por el mayor bloque de tinta.
+    # Un valor alto (>0.5) sugiere que el texto ocupa casi todo el rectángulo, como
+    # cuando está dentro de un globo, estrella o figura cerrada. Un valor bajo indica
+    # texto disperso o trozos sueltos sobre el fondo.
+    if stats[1:, 4].size > 0:
+        max_piece_area = float(stats[1:, 4].max())
+        contorno_cerrado = max_piece_area / max(1, w * h)
+    else:
+        contorno_cerrado = 0.0
     return [
         float(np.log1p(lados.size)),
         float(lados.std() / max(1e-6, lados.mean())),
@@ -673,6 +698,7 @@ def rasgos_de_texto(
         float(np.mean(stats[1:, 4][validas] / cajas_piezas)),
         min(x1, y1, ancho_p - x2, alto_p - y2) / min(alto_p, ancho_p),
         float(lados.size * letra * letra / (w * h)),
+        contorno_cerrado,
     ]
 
 
@@ -1036,12 +1062,12 @@ def _line_protection(binary: np.ndarray) -> np.ndarray:
 
 # Parámetros de la máscara. Se ajustaron con pares sintéticos de desarrollo
 # (semilla 7), nunca con los de la evaluación (semilla 2026).
-PUNTOS_DE_TRAMA = 20  # cuántos puntos pequeños y finos indican una trama de fondo
+PUNTOS_DE_TRAMA = 14  # cuántos puntos pequeños y finos indican una trama de fondo
 GROSOR_LETRA = (
-    2.0  # distancia al borde (px) que alcanzan los trazos de letra, no la trama
+    1.5  # distancia al borde (px) que alcanzan los trazos de letra, no la trama
 )
 CONTRASTE_TEXTO = (
-    12  # cuánto más oscuro que su entorno debe ser un píxel para agrandar la máscara
+    10  # cuánto más oscuro que su entorno debe ser un píxel para agrandar la máscara
 )
 
 
@@ -1062,10 +1088,13 @@ def _forma_de_letra(
         return False
     if ancho > region.w * 0.68 or alto > region.h * 0.81:
         return False
-    if ancho > region.w * 0.45 and alto <= 3:
-        return False
-    if alto > region.h * 0.52 and ancho <= 2:
-        return False
+    # En una selección ya ajustada al texto, un trazo fino sigue siendo letra:
+    # no lo descartamos por ser angosto o bajo. Solo se aplica en zonas amplias.
+    if region.origin not in REGIONES_AJUSTADAS:
+        if ancho > region.w * 0.45 and alto <= 3:
+            return False
+        if alto > region.h * 0.52 and ancho <= 2:
+            return False
     return True
 
 
@@ -1465,12 +1494,76 @@ def classify_background(
     if entropy < entropia_liso and texture < TEXTURA_REPARTIDA:
         return 'Uniforme', 'Relleno local', ''
     if dark_level >= tono_tinta:
-        return 'Estructurado', 'Inpainting Telea', ''
+        return 'Estructurado', 'Relleno por textura', ''
     return (
         'Complejo / revisar',
         'Revisión manual',
         'Fondo detallado: revisa la máscara o elige el método manualmente.',
     )
+
+
+def _relleno_por_textura(roi: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Rellena la máscara con un parche vecino de textura parecida.
+
+    El inpainting arrastra líneas y deja parches planos sobre tramas; copiar un
+    trozo cercano con entropía y tono semejantes conserva mucho mejor el fondo.
+    Se devuelve una imagen completa del tamaño de ``roi``; ``clean_region`` solo
+    aplica los píxeles donde hay máscara.
+    """
+    ys, xs = np.where(mask > 0)
+    if ys.size == 0:
+        return roi.copy()
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    alto, ancho = y1 - y0, x1 - x0
+
+    cerca = (cv2.dilate(mask, _disco(9)) > 0) & (mask == 0)
+    if int(cerca.sum()) < 20:
+        cerca = mask == 0
+    referencia = roi[cerca].astype(np.float32)
+    if referencia.size == 0:
+        return cv2.inpaint(roi, mask, 2.0, cv2.INPAINT_TELEA)
+    media = referencia.mean(axis=0)
+    desviacion = referencia.std(axis=0)
+
+    candidatos = (
+        (x0 - ancho, y0), (x0 + ancho, y0),
+        (x0, y0 - alto), (x0, y0 + alto),
+        (x0 - ancho, y0 - alto), (x0 + ancho, y0 - alto),
+        (x0 - ancho, y0 + alto), (x0 + ancho, y0 + alto),
+    )
+    mejor = None
+    mejor_diferencia = float('inf')
+    for px, py in candidatos:
+        if px < 0 or py < 0 or px + ancho > roi.shape[1] or py + alto > roi.shape[0]:
+            continue
+        if mask[py : py + alto, px : px + ancho].any():
+            continue
+        parche = roi[py : py + alto, px : px + ancho].astype(np.float32)
+        diferencia = float(
+            np.abs(parche.mean(axis=(0, 1)) - media).mean()
+            + np.abs(parche.std(axis=(0, 1)) - desviacion).mean()
+        )
+        if diferencia < mejor_diferencia:
+            mejor_diferencia = diferencia
+            mejor = parche
+
+    if mejor is None:
+        return cv2.inpaint(roi, mask, 2.0, cv2.INPAINT_TELEA)
+
+    # Suaviza solo el borde del parche; el interior se pone completo.
+    distancia = cv2.distanceTransform(
+        np.ones((alto, ancho), np.uint8), cv2.DIST_L2, 3
+    )
+    alpha = np.clip(distancia / 4.0, 0, 1).astype(np.float32)
+    alpha[mask[y0:y1, x0:x1] > 0] = 1.0
+
+    salida = roi.copy()
+    zona = salida[y0:y1, x0:x1].astype(np.float32)
+    salida[y0:y1, x0:x1] = np.clip(
+        mejor * alpha[..., None] + zona * (1 - alpha[..., None]), 0, 255
+    ).astype(np.uint8)
+    return salida
 
 
 def clean_region(
@@ -1503,6 +1596,8 @@ def clean_region(
             return image.copy(), 'Revisión manual (sin fondo de referencia)', 0
         color = np.median(roi[bg], axis=0).astype(np.uint8)
         filled = np.broadcast_to(color, roi.shape).copy()
+    elif method == 'Relleno por textura':
+        filled = _relleno_por_textura(roi, mask)
     elif method in ('Inpainting NS', 'Inpainting Telea'):
         algo = cv2.INPAINT_NS if method == 'Inpainting NS' else cv2.INPAINT_TELEA
         filled = cv2.inpaint(roi, mask, float(opts.radius), algo)

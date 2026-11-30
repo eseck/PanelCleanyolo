@@ -27,15 +27,26 @@ Uso, desde la raíz del repositorio:
     .venv\\Scripts\\python -m evaluacion.entrenar_detector --recalcular
 Con --recalcular se vuelven a medir las páginas de OpenMantra (se hace solo si
 cambió vision.VERSION_RASGOS).
+
+Para sumar un subconjunto de Manga109 (convertido con evaluacion.manga109):
+    .venv\\Scripts\\python -m evaluacion.entrenar_detector --manga109
+Por defecto usa 10 libros, reserva 1 para medir y guarda el resultado en
+`panelclean/modelo_texto_manga109.yml`, no en el modelo oficial. El subconjunto y
+sus medidas se guardan en `candidatos_manga109.csv.gz` con una firma propia, así
+que no se mezclan con los candidatos de OpenMantra.
 """
 
 from __future__ import annotations
+
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import os
 
 import argparse
 import csv
 import gzip
 import io
 import json
+import random
 import time
 from pathlib import Path
 
@@ -46,11 +57,16 @@ from panelclean import vision as V
 
 from . import cajas as K
 from . import horizontales
+from . import manga109 as M
 
 CARPETA = Path(__file__).resolve().parent
 DATASET = CARPETA.parent / 'datasets' / 'open-mantra'
 CANDIDATOS = CARPETA / 'candidatos.csv.gz'
 PROPIOS = CARPETA / 'candidatos_propios.csv'
+CANDIDATOS_MANGA109 = CARPETA / 'candidatos_manga109.csv.gz'
+META_MANGA109 = CARPETA / 'candidatos_manga109.meta.json'
+MODELO_MANGA109 = CARPETA.parent / 'panelclean' / 'modelo_texto_manga109.yml'
+MANGA109_SEMILLA = 2026
 LIBRO_PRUEBA = 'tencho_isoro'
 # 30 árboles de profundidad 7 rinden igual que bosques más grandes en la validación
 # cruzada, y el modelo pesa menos (≈ 0,6 MB).
@@ -252,6 +268,155 @@ def medir_propias(avance=print) -> list[dict]:
     return filas
 
 
+# ---------------------------------------------------------------------------
+# Manga109
+# ---------------------------------------------------------------------------
+
+
+def _rectangulos(pagina: dict, clave: str) -> list[tuple[int, int, int, int]]:
+    """Cajas ``(x1, y1, x2, y2)`` de una clave del JSON convertido."""
+    salida = []
+    for d in pagina.get(clave, ()):
+        x, y, w, h = (int(d[k]) for k in ('x', 'y', 'w', 'h'))
+        salida.append((x, y, x + w, y + h))
+    return salida
+
+
+def _transponer(caja: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    x1, y1, x2, y2 = caja
+    return y1, x1, y2, x2
+
+
+def _escalar(caja: tuple[int, int, int, int], k: float) -> tuple[int, int, int, int]:
+    return tuple(int(round(v * k)) for v in caja)
+
+
+def elegir_libros_manga109(
+    cantidad: int, reservadas: int, semilla: int = MANGA109_SEMILLA
+) -> tuple[tuple[str, ...], set[str]]:
+    """Elige libros de forma reproducible y separa los que solo se medirán."""
+    titulos = sorted(p.stem for p in M.ANOTACIONES.glob('*.xml'))
+    rng = random.Random(semilla)
+    elegidos = rng.sample(titulos, min(max(0, cantidad), len(titulos)))
+    reserva = set(
+        rng.sample(elegidos, min(max(0, reservadas), len(elegidos)))
+    )
+    return tuple(elegidos), reserva
+
+
+def medir_manga109(datos: list[dict], avance=print, workers: int = 1) -> list[dict]:
+    """Candidatos de los libros Manga109 seleccionados, en cuatro variantes.
+
+    Con workers > 1 usa múltiples procesos (solo funciona bien en Windows
+    si se llama desde el bloque principal).
+    """
+    inicio = time.time()
+    filas = []
+
+    if workers <= 1:
+        # Modo secuencial (original)
+        for libro in datos:
+            nombre = libro['book_title']
+            filas_libro = _medir_un_libro(libro)
+            filas += filas_libro
+            avance(
+                f'  {nombre}: {len(filas)} candidatos '
+                f'({time.time() - inicio:.0f} s)'
+            )
+    else:
+        # Modo paralelo
+        avance(f'Midiendo con {workers} procesos…')
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            futuros = {
+                executor.submit(_medir_un_libro, libro): libro['book_title']
+                for libro in datos
+            }
+            for futuro in as_completed(futuros):
+                nombre = futuros[futuro]
+                try:
+                    filas_libro = futuro.result()
+                    filas += filas_libro
+                    avance(
+                        f'  {nombre}: {len(filas)} candidatos '
+                        f'({time.time() - inicio:.0f} s)'
+                    )
+                except Exception as e:
+                    avance(f'  Error en {nombre}: {e}')
+
+    # Como las filas de OpenMantra leídas de la caché, y como las propias
+    return [{k: str(v) for k, v in fila.items()} for fila in filas]
+
+def _medir_un_libro(libro: dict) -> list[dict]:
+    """Mide un libro completo. Función auxiliar para paralelizar."""
+    nombre = libro['book_title']
+    filas = []
+    for pagina in libro['pages']:
+        base = V.bgr_from_file(str(M.RAIZ / pagina['image_paths']['ja']))
+        textos = _rectangulos(pagina, 'text')
+        ignorar = _rectangulos(pagina, 'ignorar')
+        comun = {
+            'grupo': nombre,
+            'pagina': pagina['page_index'],
+            'tipo': 'manga109',
+        }
+        filas += medir_pagina(base, textos, ignorar, comun)
+        filas += medir_pagina(
+            np.ascontiguousarray(base.transpose(1, 0, 2)),
+            [_transponer(c) for c in textos],
+            [_transponer(c) for c in ignorar],
+            {**comun, 'tipo': 'manga109_transpuesta'},
+        )
+        rng = horizontales.azar(nombre, pagina['page_index'])
+        traducida, cajas = horizontales.traducir(base, pagina['text'], rng)
+        filas += medir_pagina(
+            traducida, cajas, ignorar,
+            {**comun, 'tipo': 'manga109_horizontal'},
+        )
+        baja, cajas = horizontales.degradar(traducida, cajas, rng)
+        k = baja.shape[1] / traducida.shape[1]
+        filas += medir_pagina(
+            baja, cajas, [_escalar(c, k) for c in ignorar],
+            {**comun, 'tipo': 'manga109_baja'},
+        )
+    return [{k: str(v) for k, v in fila.items()} for fila in filas]
+
+def firma_manga109(
+    libros, reservadas, semilla: int = MANGA109_SEMILLA
+) -> dict:
+    """Datos que invalidan la caché de Manga109 si cambian."""
+    return {
+        'version': str(V.VERSION_RASGOS),
+        'libros': sorted(libros),
+        'reservadas': sorted(reservadas),
+        'semilla': semilla,
+    }
+
+
+def candidatos_manga109(
+    datos: list[dict], reservadas, firma: dict,
+    recalcular: bool = False, avance=print, workers: int = 1,
+) -> list[dict]:
+    """Candidatos de Manga109 desde su propia caché."""
+    filas = [] if recalcular else leer_csv(CANDIDATOS_MANGA109)
+    vigente = (
+        filas
+        and list(filas[0]) == CAMPOS
+        and filas[0]['version'] == str(V.VERSION_RASGOS)
+        and META_MANGA109.exists()
+        and json.loads(META_MANGA109.read_text(encoding='utf-8')) == firma
+    )
+    if not vigente:
+        paginas = sum(len(libro['pages']) for libro in datos)
+        avance(f'Midiendo los candidatos de Manga109 ({paginas} páginas)…')
+        filas = medir_manga109(datos, avance, workers=workers)
+        escribir_csv(CANDIDATOS_MANGA109, CAMPOS, filas)
+        META_MANGA109.write_text(
+            json.dumps(firma, ensure_ascii=False, sort_keys=True),
+            encoding='utf-8',
+        )
+    return filas
+
+
 def leer_csv(ruta: Path) -> list[dict]:
     """Filas de un CSV, comprimido (.gz) o no (lista vacía si no existe)."""
     if not ruta.exists():
@@ -302,6 +467,7 @@ def matriz(filas: list[dict]) -> tuple[np.ndarray, np.ndarray]:
 def entrenar(X: np.ndarray, y: np.ndarray):
     """Random forest de OpenCV con los parámetros del detector (siempre el mismo para
     los mismos datos)."""
+    print(f'    Entrenando bosque con {len(X)} ejemplos…', end=' ', flush=True)
     cv2.setRNGSeed(SEMILLA)
     modelo = cv2.ml.RTrees_create()
     modelo.setMaxDepth(PROFUNDIDAD)
@@ -309,6 +475,7 @@ def entrenar(X: np.ndarray, y: np.ndarray):
     modelo.setTermCriteria((cv2.TERM_CRITERIA_MAX_ITER, ARBOLES, 0))
     modelo.setCalculateVarImportance(True)
     modelo.train(X, cv2.ml.ROW_SAMPLE, y)
+    print('listo.')
     return modelo
 
 
@@ -343,8 +510,20 @@ def guardar(modelo, ruta: Path = V.MODELO_TEXTO) -> None:
     V._modelos.pop(Path(ruta), None)
 
 
+def _entrenar_y_predecir(args):
+    """Entrena un modelo sin un grupo y predice sus filas. Función auxiliar para paralelizar."""
+    desarrollo, entrenables, grupo, filas_grupo = args
+    modelo = entrenar_con(
+        [f for f in desarrollo if f['grupo'] != grupo],
+        [f for f in entrenables if f['grupo'] != grupo],
+    )
+    X, _ = matriz(filas_grupo)
+    return V.probabilidad_de_texto(modelo, X)
+
+
 def validacion_cruzada(
-    filas: list[dict], propias: list[dict] = (), reservadas: set[str] = frozenset()
+    filas: list[dict], propias: list[dict] = (), reservadas: set[str] = frozenset(),
+    workers: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, object]:
     """Confianza de cada fila medida sin ver su grupo, y el modelo final.
 
@@ -352,27 +531,64 @@ def validacion_cruzada(
     modelo entrenado sin ella. La obra de prueba y las series reservadas, con el
     modelo final, que no las usa. Devuelve (confianzas de OpenMantra, confianzas de
     las propias, modelo final).
+
+    Con workers > 1 usa múltiples procesos para la validación cruzada.
     """
     propias = list(propias)
-    desarrollo = [f for f in filas if f['grupo'] != LIBRO_PRUEBA]
-    entrenables = [f for f in propias if f['grupo'] not in reservadas]
+    todas_reservadas = set(reservadas) | {LIBRO_PRUEBA}
+    desarrollo = [f for f in filas if f['grupo'] not in todas_reservadas]
+    entrenables = [f for f in propias if f['grupo'] not in todas_reservadas]
+    print(f'  Entrenando modelo final ({len(desarrollo)} filas)…')
     final = entrenar_con(desarrollo, entrenables)
 
     def predecir(conjunto, sin_ver):
         """Confianza de las filas del conjunto, con un modelo que no vio cada grupo."""
         p = np.zeros(len(conjunto))
-        for g in dict.fromkeys(f['grupo'] for f in conjunto):
-            sel = [i for i, f in enumerate(conjunto) if f['grupo'] == g]
-            modelo = final
-            if g in sin_ver:
-                modelo = entrenar_con(
-                    [f for f in desarrollo if f['grupo'] != g],
-                    [f for f in entrenables if f['grupo'] != g],
-                )
-            X, _ = matriz([conjunto[i] for i in sel])
-            p[sel] = V.probabilidad_de_texto(modelo, X)
+        grupos = list(dict.fromkeys(f['grupo'] for f in conjunto))
+        
+        # Separar grupos que necesitan validación cruzada de los que usan el modelo final
+        grupos_validar = [(i, g) for i, g in enumerate(grupos) if g in sin_ver]
+        grupos_final = [(i, g) for i, g in enumerate(grupos) if g not in sin_ver]
+        
+        # Predecir con modelo final (grupos reservados)
+        for i, g in grupos_final:
+            sel = [idx for idx, f in enumerate(conjunto) if f['grupo'] == g]
+            X, _ = matriz([conjunto[idx] for idx in sel])
+            p[sel] = V.probabilidad_de_texto(final, X)
+        
+        # Validación cruzada (paralela o secuencial)
+        if grupos_validar:
+            if workers > 1:
+                print(f'  Validación cruzada: {len(grupos_validar)} libros con {workers} procesos…')
+                with ProcessPoolExecutor(max_workers=workers) as executor:
+                    futuros = {}
+                    for i, g in grupos_validar:
+                        sel = [idx for idx, f in enumerate(conjunto) if f['grupo'] == g]
+                        filas_grupo = [conjunto[idx] for idx in sel]
+                        args = (desarrollo, entrenables, g, filas_grupo)
+                        futuro = executor.submit(_entrenar_y_predecir, args)
+                        futuros[futuro] = (i, sel)
+                    
+                    for futuro in as_completed(futuros):
+                        i, sel = futuros[futuro]
+                        g = grupos[i]
+                        p[sel] = futuro.result()
+                        print(f'  Validación cruzada: {g} listo.')
+            else:
+                for i, g in grupos_validar:
+                    print(f'  Validación cruzada: libro {i+1}/{len(grupos)} ({g})…')
+                    sel = [idx for idx, f in enumerate(conjunto) if f['grupo'] == g]
+                    modelo = entrenar_con(
+                        [f for f in desarrollo if f['grupo'] != g],
+                        [f for f in entrenables if f['grupo'] != g],
+                    )
+                    X, _ = matriz([conjunto[idx] for idx in sel])
+                    p[sel] = V.probabilidad_de_texto(modelo, X)
+        
         return p
 
+    n_grupos = len({f['grupo'] for f in desarrollo})
+    print(f'  Validación cruzada: {n_grupos} libros…')
     p = predecir(filas, {f['grupo'] for f in desarrollo})
     pp = predecir(propias, {f['grupo'] for f in entrenables})
     return p, pp, final
@@ -517,25 +733,99 @@ def main_con(argv: list[str] | None) -> None:
     parser.add_argument(
         '--recalcular', action='store_true', help='volver a medir OpenMantra'
     )
+    parser.add_argument(
+        '--manga109', action='store_true',
+        help='sumar un subconjunto de Manga109 al entrenamiento',
+    )
+    parser.add_argument(
+        '--manga109-libros', type=int, default=10,
+        help='libros de Manga109 a usar (por defecto, 10)',
+    )
+    parser.add_argument(
+        '--manga109-reservadas', type=int, default=1,
+        help='libros de Manga109 que solo se miden (por defecto, 1)',
+    )
+    parser.add_argument(
+        '--manga109-recalcular', action='store_true',
+        help='volver a medir el subconjunto de Manga109',
+    )
+    parser.add_argument(
+        '--semilla-manga109', type=int, default=MANGA109_SEMILLA,
+        help='semilla para elegir los libros (por defecto, 2026)',
+    )
+    parser.add_argument(
+        '--salida-modelo', type=Path,
+        help='ruta donde guardar; por defecto, modelo_texto_manga109.yml con --manga109',
+    )
+    parser.add_argument(
+    '--workers', type=int, default=1,
+    help='procesos paralelos para medir Manga109 (por defecto, 1)',
+)
     args = parser.parse_args(argv)
+
     filas = candidatos_openmantra(args.recalcular)
+    libros_manga: list[dict] = []
+    reserva_manga: set[str] = set()
+    if args.manga109:
+        elegidos, reserva_manga = elegir_libros_manga109(
+            args.manga109_libros, args.manga109_reservadas, args.semilla_manga109
+        )
+        libros_manga, avisos = M.convertir(libros=elegidos)
+        for aviso in avisos:
+            print(f'  Aviso Manga109: {aviso}')
+        firma = firma_manga109(elegidos, reserva_manga, args.semilla_manga109)
+        filas += candidatos_manga109(
+            libros_manga, reserva_manga, firma, args.manga109_recalcular,
+            workers=args.workers,
+        )
+        paginas = sum(len(libro['pages']) for libro in libros_manga)
+        print(
+            f'Manga109: {len(libros_manga)} libros, {paginas} páginas, '
+            f'{len(reserva_manga)} reservados'
+        )
+
     print('Páginas propias:')
     propias = medir_propias()
     if not propias:
         print('  todavía no hay (se marcan con python -m evaluacion.marcar)')
-    reservadas = {g for g, s in K.leer().items() if s['reservada']}
-    p, pp, modelo = validacion_cruzada(filas, propias, reservadas)
+    reservadas = {g for g, s in K.leer().items() if s['reservada']} | reserva_manga
+    print(f'\nEntrenando modelo con {len(filas)} candidatos totales…')
+    p, pp, modelo = validacion_cruzada(filas, propias, reservadas, workers=args.workers)
 
     totales = textos_por_grupo(cargar_openmantra())
-    dev = np.array([f['grupo'] != LIBRO_PRUEBA for f in filas])
+    es_manga = np.array([str(f['tipo']).startswith('manga109') for f in filas])
+    grupos = np.array([f['grupo'] for f in filas])
     print(f'\nOpenMantra, confianza ≥ {V.CONFIANZA_LIMPIAR} (cada obra sin verla):')
     for nombre, sel in (
-        ('desarrollo', dev),
-        (f'{LIBRO_PRUEBA} (reservada, ya consultada)', ~dev),
+        ('desarrollo', (~es_manga) & (grupos != LIBRO_PRUEBA)),
+        (
+            f'{LIBRO_PRUEBA} (reservada, ya consultada)',
+            (~es_manga) & (grupos == LIBRO_PRUEBA),
+        ),
     ):
         sub = [f for f, s in zip(filas, sel) if s]
         n = sum(totales[g] for g in {f['grupo'] for f in sub})
         print(_linea(nombre, medir_deteccion(sub, p[sel], V.CONFIANZA_LIMPIAR, n)))
+
+    if libros_manga:
+        textos_manga = {
+            libro['book_title']: sum(len(pag['text']) for pag in libro['pages'])
+            for libro in libros_manga
+        }
+        print(f'\nManga109, confianza ≥ {V.CONFIANZA_LIMPIAR}:')
+        for libro in libros_manga:
+            grupo = libro['book_title']
+            sel = np.array([
+                f['grupo'] == grupo and f['tipo'] == 'manga109' for f in filas
+            ])
+            sub = [f for f, s in zip(filas, sel) if s]
+            m = medir_deteccion(
+                sub, p[sel], V.CONFIANZA_LIMPIAR,
+                textos_manga[grupo], 'manga109',
+            )
+            marca = 'reservada' if grupo in reserva_manga else 'entrenando sin ella'
+            print(_linea(f'{grupo} ({marca})', m))
+
     propios = textos_propios()
     if propias:
         print(f'\nSeries propias, confianza ≥ {V.CONFIANZA_LIMPIAR}:')
@@ -558,14 +848,20 @@ def main_con(argv: list[str] | None) -> None:
             'ejemplo, está sobre dibujo) y entrenar no lo arregla. «Enteros»: textos '
             f'con al menos el {LETRAS_ENTERAS:.0%} de sus letras dentro de lo propuesto.'
         )
-    guardar(modelo)
+
+    ruta_modelo = args.salida_modelo or (
+        MODELO_MANGA109 if args.manga109 else V.MODELO_TEXTO
+    )
+    guardar(modelo, ruta_modelo)
     importancia = modelo.getVarImportance().ravel()
     orden = np.argsort(-importancia)[:6]
     print(
         '\nMedidas más usadas: '
         + ', '.join(f'{V.RASGOS_TEXTO[i]} {importancia[i]:.2f}' for i in orden)
     )
-    print(f'Modelo guardado en {V.MODELO_TEXTO}.')
+    print(f'Modelo guardado en {ruta_modelo}.')
+    if args.manga109 and ruta_modelo == V.MODELO_TEXTO:
+        print('Aviso: sobrescribiste el modelo oficial.')
 
 
 if __name__ == '__main__':

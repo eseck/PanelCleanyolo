@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from . import __version__, pdf
+from .yolo import YOLO_DISPONIBLE, detectar_texto_yolo
 from .vision import (
     Region,
     Options,
@@ -756,7 +757,7 @@ class PanelCleanApp:
             cuerpo,
             'Método',
             self.method,
-            ['Automático', 'Relleno local', 'Inpainting Telea', 'Inpainting NS'],
+            ['Automático', 'Relleno local', 'Relleno por textura', 'Inpainting Telea', 'Inpainting NS'],
             self.method_changed,
         )
         self._scale(cuerpo, 'Radio de inpainting', self.radius, 1, 8)
@@ -1326,7 +1327,13 @@ class PanelCleanApp:
         if guardado is None or guardado[0] is not self.original:
             pagina = preparar_pagina(self.original)
             papel = papel_de_pagina(self.original, pagina)
-            candidatos = puntuar_candidatos(self.original, papel=papel, pagina=pagina)
+            candidatos = []
+            if YOLO_DISPONIBLE:
+                candidatos = detectar_texto_yolo(self.original, papel=papel)
+            if not candidatos:
+                # Si YOLO no ve texto (páginas muy distintas a su entrenamiento),
+                # se mantiene el detector clásico como respaldo.
+                candidatos = puntuar_candidatos(self.original, papel=papel, pagina=pagina)
             guardado = (self.original, candidatos, papel, pagina)
             # Solo el de la hoja abierta: con una cola larga pesaría demasiado.
             self._candidatos = {id(self.original): guardado}

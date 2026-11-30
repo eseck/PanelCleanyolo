@@ -93,8 +93,13 @@ def traducir(
         caja = (t['x'], t['y'], t['x'] + t['w'], t['y'] + t['h'])
         frase = t.get('text_en') or ''
         palabras = (frase if rng.random() < 0.25 else frase.upper()).split()
+        # Sin traducción (Manga109 no trae inglés) o con una caja demasiado chica
+        # para recortar, se conserva el texto original y su caja anotada.
+        if not palabras or t['w'] < 12 or t['h'] < 12:
+            cajas.append(caja)
+            continue
         nueva, es_papel = _borrar_letras(imagen, limpia, caja)
-        if palabras and es_papel:
+        if es_papel:
             limpia = nueva
             pendientes.append((t, palabras))
         else:

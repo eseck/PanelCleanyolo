@@ -192,7 +192,7 @@ class FondoTest(unittest.TestCase):
     def test_globo_con_trama_es_estructurado(self):
         r = self.clasificar(TEXTO_TRAMA)
         self.assertEqual(r.classification, 'Estructurado')
-        self.assertEqual(r.suggested_method, 'Inpainting Telea')
+        self.assertEqual(r.suggested_method, 'Relleno por textura')
 
     def test_una_vineta_entera_queda_para_revision(self):
         # Una viñeta completa (como los globos grandes que propone detect_bubbles)
@@ -238,6 +238,10 @@ class LimpiezaTest(unittest.TestCase):
         # En un globo blanco, lo limpiado debe quedar blanco.
         zona = out[r.y : r.y + r.h, r.x : r.x + r.w][r.mask > 0]
         self.assertGreater(float(zona.mean()), 240)
+
+    def test_relleno_por_textura(self):
+        out, usado, r = self.comprobar(TEXTO_TRAMA, 'Relleno por textura')
+        self.assertEqual(usado, 'Relleno por textura')
 
     def test_inpainting_telea(self):
         self.comprobar(TEXTO_TRAMA, 'Inpainting Telea')

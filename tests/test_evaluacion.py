@@ -21,6 +21,7 @@ from evaluacion import calibrar_selector as C
 from evaluacion import entrenar_detector as D
 from evaluacion import horizontales, marcar
 from evaluacion import evaluar as E
+from evaluacion import manga109 as MG
 from evaluacion import metricas as M
 from evaluacion import muestreo
 from evaluacion import sinteticos as S
@@ -428,6 +429,87 @@ class DetectorTest(unittest.TestCase):
         a = V.probabilidad_de_texto(D.entrenar(X, y), X)
         cv2.setRNGSeed(99)  # lo que haya pasado antes no influye
         self.assertTrue(np.array_equal(a, V.probabilidad_de_texto(D.entrenar(X, y), X)))
+
+    def test_traducir_ignora_cajas_sin_traduccion_y_pequenas(self):
+        imagen = np.full((50, 50, 3), 255, np.uint8)
+        textos = [
+            {'x': 1, 'y': 1, 'w': 5, 'h': 5, 'text_en': ''},
+            {'x': 10, 'y': 10, 'w': 5, 'h': 5, 'text_en': 'Hola'},
+        ]
+        salida, cajas = horizontales.traducir(
+            imagen, textos, horizontales.azar('libro', 1)
+        )
+        self.assertEqual(cajas, [(1, 1, 6, 6), (10, 10, 15, 15)])
+        self.assertTrue(np.array_equal(salida, imagen))
+
+    def test_elegir_libros_manga109_es_reproducible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directorio = Path(tmp)
+            for titulo in ['z', 'a', 'k', 'b', 'm', 'c']:
+                (directorio / f'{titulo}.xml').write_text('<book/>', encoding='utf-8')
+            with mock.patch.object(MG, 'ANOTACIONES', directorio):
+                elegidos, reserva = D.elegir_libros_manga109(4, 1, semilla=7)
+                again, reserva_again = D.elegir_libros_manga109(4, 1, semilla=7)
+            self.assertEqual(elegidos, ('c', 'b', 'k', 'z'))
+            self.assertEqual(len(set(elegidos)), 4)
+            self.assertEqual(len(reserva), 1)
+            self.assertTrue(reserva <= set(elegidos))
+            self.assertEqual((again, reserva_again), (elegidos, reserva))
+
+    def test_firma_manga109_cambia_si_cambia_la_reserva(self):
+        a = D.firma_manga109(['x', 'y'], {'x'}, 2026)
+        b = D.firma_manga109(['x', 'y'], {'y'}, 2026)
+        c = D.firma_manga109(['x', 'y'], {'x'}, 7)
+        self.assertNotEqual(a, b)
+        self.assertNotEqual(a, c)
+        self.assertEqual(a, D.firma_manga109(['y', 'x'], {'x'}, 2026))
+
+    def test_manga109_transpone_y_escala_tambien_las_onomatopeyas(self):
+        pagina = {
+            'page_index': 3,
+            'image_paths': {'ja': 'images/libro/002.jpg'},
+            'text': [{'x': 10, 'y': 20, 'w': 30, 'h': 40, 'text_en': 'Hola'}],
+            'ignorar': [{'x': 100, 'y': 110, 'w': 20, 'h': 30}],
+        }
+        datos = [{'book_title': 'libro', 'pages': [pagina]}]
+        base = np.zeros((400, 300, 3), np.uint8)
+        baja = np.zeros((200, 150, 3), np.uint8)
+        llamadas = []
+
+        def medir(imagen, textos, ignorar, comun):
+            llamadas.append((imagen, textos, ignorar, comun['tipo']))
+            return [{'es_texto': 1, 'tipo': comun['tipo'], 'x': 1}]
+
+        with (
+            mock.patch.object(D.V, 'bgr_from_file', return_value=base),
+            mock.patch.object(
+                D.horizontales, 'traducir', return_value=(base, [(2, 4, 6, 8)])
+            ),
+            mock.patch.object(
+                D.horizontales, 'degradar', return_value=(baja, [(1, 2, 3, 4)])
+            ),
+            mock.patch.object(D, 'medir_pagina', side_effect=medir),
+        ):
+            filas = D.medir_manga109(datos, avance=lambda _: None)
+
+        self.assertEqual(
+            [f['tipo'] for f in filas],
+            [c[3] for c in llamadas],
+        )
+        self.assertTrue(all(f['es_texto'] == '1' for f in filas))
+        self.assertEqual(
+            [c[3] for c in llamadas],
+            [
+                'manga109',
+                'manga109_transpuesta',
+                'manga109_horizontal',
+                'manga109_baja',
+            ],
+        )
+        self.assertEqual(llamadas[1][1], [(20, 10, 60, 40)])
+        self.assertEqual(llamadas[1][2], [(110, 100, 140, 120)])
+        self.assertEqual(llamadas[2][2], [(100, 110, 120, 140)])
+        self.assertEqual(llamadas[3][2], [(50, 55, 60, 70)])
 
     def test_se_mide_sin_contar_dos_veces_el_mismo_texto(self):
         def fila(x, y, w, h, texto, cubre):
