@@ -39,7 +39,7 @@ Se probó en Fedora el 25/11/2026. En otras distribuciones no se probó.
 El [manual](MANUAL.md) explica cada control, cómo corregir la máscara y qué hacer si algo falla. En resumen:
 
 1. `Agregar hojas` (o `Abrir hojas`) para cargar una o varias páginas (imágenes o PDF), o `Ejemplo` para practicar con la imagen incluida.
-2. Pulsa `Detectar texto`: si hay un ONNX local, el detector YOLO propone los bloques; si no, se usa el detector clásico incluido. Lo dudoso queda en naranja y no se limpia solo. Para agregar un globo que falte, haz clic sobre él o enciérralo a grandes rasgos.
+2. Elige el detector en el desplegable `Detector` (YOLO, Clásico o Automático) y pulsa `Detectar texto`: el modelo elegido propone los bloques. Lo dudoso queda en naranja y no se limpia solo. Para agregar un globo que falte, haz clic sobre él o enciérralo a grandes rasgos.
 3. Pulsa `Crear máscaras` y revisa la zona marcada en rosa.
 4. Pulsa `Limpiar selección`.
 5. Compara el resultado y usa `Deshacer` si es necesario.

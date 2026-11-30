@@ -221,7 +221,7 @@ Al elegir un PDF, PanelClean pregunta qué páginas abrir: por ejemplo `1-20`, o
 1. El modelo mira la página completa y propone directamente un rectángulo por bloque de texto. No depende de que el papel rodee a las letras, así que puede proponer diálogos sobre dibujo, letras pequeñas y texto claro sobre fondo oscuro.
 2. Funciona a 960 × 960 px con `onnxruntime`. En Windows usa la GPU AMD mediante DirectML; en Linux cae a CPU. Si no propone ninguna región, PanelClean recurre al detector clásico de rasgos como respaldo.
 
-Los rectángulos propuestos se muestran igual que antes: seguros en malva y dudosos en naranja. El detector clásico (`modelo_texto.yml`) sigue disponible como respaldo; el detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
+Los rectángulos propuestos se muestran igual que antes: seguros en malva y dudosos en naranja. Bajo el botón **Detectar texto** hay un desplegable **Detector** con tres opciones: **YOLO** (usa `modelo_texto_yolo.onnx`), **Clásico** (usa `modelo_texto.yml`) y **Automático** (YOLO si está disponible). Al cambiarlo, vuelve a pulsar **Detectar texto**. El detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
 
 ![Detectar texto en una página real: en malva, el texto seguro; en naranja, lo dudoso](docs/manual/detectar_texto.png)
 

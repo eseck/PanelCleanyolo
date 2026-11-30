@@ -377,8 +377,9 @@ class PanelCleanApp:
         self.ajustar = tk.BooleanVar(value=True)
         self.threshold = tk.StringVar(value='Otsu')
         self.method = tk.StringVar(value='Automático')
+        self.detector = tk.StringVar(value='Automático')
         self.tool = tk.StringVar(value='Seleccionar')
-        self.sensitivity = tk.IntVar(value=4)
+        self.sensitivity = tk.IntVar(value=6)
         self.expansion = tk.IntVar(value=Options().expansion)
         self.radius = tk.IntVar(value=3)
         self.brush = tk.IntVar(value=5)
@@ -622,6 +623,15 @@ class PanelCleanApp:
             help_text='Busca el texto de toda la página. Las regiones dudosas quedan en naranja y no se '
             'limpian solas. Un clic sobre un globo marca un punto: confirma el texto que hay ahí.',
         ).pack(fill='x', padx=16, pady=(0, 10))
+        detector = tk.Frame(panel, bg=C['panel'])
+        detector.pack(fill='x', padx=16, pady=(0, 10))
+        self._combo(
+            detector,
+            'Detector',
+            self.detector,
+            ['YOLO', 'Clásico', 'Automático'],
+            self._detector_changed,
+        )
 
         # Controles de abajo: se empaquetan antes que la lista para que ella sea
         # la que se achique si falta espacio (por ejemplo, con los ajustes abiertos).
@@ -1096,6 +1106,13 @@ class PanelCleanApp:
         self.message.configure(text=text)
         self.status_text.configure(text=text)
 
+    def _detector_changed(self):
+        """Cambia el detector usado por «Detectar texto» y descarta su caché."""
+        self._candidatos = {}
+        self._set_status(
+            f'Detector «{self.detector.get()}» elegido. Vuelve a pulsar «Detectar texto».'
+        )
+
     def open_image(self):
         """Pide una o varias páginas y las abre en lugar de las que hay."""
         rutas = filedialog.askopenfilenames(
@@ -1328,11 +1345,20 @@ class PanelCleanApp:
             pagina = preparar_pagina(self.original)
             papel = papel_de_pagina(self.original, pagina)
             candidatos = []
-            if YOLO_DISPONIBLE:
+            elegido = self.detector.get()
+            usar_yolo = YOLO_DISPONIBLE and elegido in ('YOLO', 'Automático')
+            if usar_yolo:
                 candidatos = detectar_texto_yolo(self.original, papel=papel)
+            if (
+                elegido == 'Automático'
+                and usar_yolo
+                and (not candidatos or max(r.confianza for r in candidatos) < CONFIANZA_LIMPIAR)
+            ):
+                # En Automático, si YOLO solo duda, se prefiere el clásico.
+                candidatos = []
             if not candidatos:
-                # Si YOLO no ve texto (páginas muy distintas a su entrenamiento),
-                # se mantiene el detector clásico como respaldo.
+                # Si YOLO no está disponible o no ve texto (páginas muy distintas
+                # a su entrenamiento), se usa el detector clásico como respaldo.
                 candidatos = puntuar_candidatos(self.original, papel=papel, pagina=pagina)
             guardado = (self.original, candidatos, papel, pagina)
             # Solo el de la hoja abierta: con una cola larga pesaría demasiado.
