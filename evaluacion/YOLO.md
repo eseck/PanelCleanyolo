@@ -97,5 +97,5 @@ Y, si se había cambiado, dejar `TAMANO = 640` en `panelclean/yolo.py`. La app c
 
 - El dataset real de YOLO cubre 20 libros de entrenamiento y 4 de validación, no los 109 de Manga109.
 - No se han tocado las cachés del detector clásico.
-- El tileo está implementado en `yolo.py` pero desactivado (`TILEO = False`): con este modelo empeoró la cobertura (131 frente a 156).
+- El procesamiento por teselas se probó y se descartó porque empeoraba la cobertura; `yolo.py` procesa la página completa de una vez.
 - La limpieza sigue siendo la de `vision.py`. El fondo `Estructurado` usa `Relleno por textura`; `Complejo / revisar` no se limpia automáticamente.
