@@ -16,9 +16,9 @@ Proyecto del curso TEL-328 Procesamiento Digital de Imágenes (UTFSM, 2026) · v
 1. Descarga el repositorio (`git clone` o «Code → Download ZIP» en GitHub y descomprime todo el ZIP).
 2. Debes tener Python 3.10 o superior instalado. Al instalarlo desde python.org, marca «Add Python to PATH».
 3. Haz doble clic en `INICIAR_WINDOWS.bat`.
-4. La primera ejecución instala automáticamente las dependencias: NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime-directml` (para ejecutar YOLO en GPU AMD/Windows). Tarda entre 15 segundos y un par de minutos, según el equipo y la conexión. Si la instalación se corta, al volver a abrir el archivo se reintenta sola.
+4. La primera ejecución instala automáticamente las dependencias: NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime` (para ejecutar YOLO). Tarda entre 15 segundos y un par de minutos, según el equipo y la conexión. Si la instalación se corta, al volver a abrir el archivo se reintenta sola.
 
-Para instalar sin abrir la aplicación: `INICIAR_WINDOWS.bat --instalar` (en Linux, `bash INICIAR_LINUX.sh --instalar`). En Linux, el detector YOLO cae a CPU; el uso nativo de GPU AMD es solo en Windows con DirectML.
+Para instalar sin abrir la aplicación: `INICIAR_WINDOWS.bat --instalar` (en Linux, `bash INICIAR_LINUX.sh --instalar`). La aplicación funciona igual en Windows y Linux, como la versión original.
 
 ## Ejecutar en Linux
 
@@ -58,7 +58,7 @@ Para volver al detector clásico: renombra `panelclean/modelo_texto_yolo.onnx` (
 | Ruta | Contenido |
 |---|---|
 | `INICIAR_WINDOWS.bat`, `INICIAR_LINUX.sh` | Lanzadores: instalan lo necesario la primera vez y abren la aplicación |
-| `main.py`, `requirements.txt` | Punto de entrada y dependencias (NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime-directml`) |
+| `main.py`, `requirements.txt` | Punto de entrada y dependencias (NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime`) |
 | `panelclean/` | La aplicación: `vision.py` (máscara, fondo y limpieza), `yolo.py` (detector ONNX), `app.py` (interfaz), `pdf.py` (lectura de PDF), `modelo_texto_yolo.onnx` (detector activo incluido) y `modelo_texto.yml` (detector clásico de respaldo) |
 | `tests/` | Pruebas automáticas |
 | `evaluacion/` | Evaluación de las metas del Hito 1 y del detector YOLO ([detalle](evaluacion/README.md), [YOLO](evaluacion/YOLO.md)) |

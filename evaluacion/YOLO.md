@@ -6,7 +6,7 @@ Este documento describe el detector que hoy usa PanelClean, cómo se entrenó y 
 
 - **Modelo**: YOLOv8n, una clase (`text`).
 - **Peso en la app**: `panelclean/modelo_texto_yolo.onnx`, exportado con `imgsz=960` e incluido en el fork para que la aplicación detecte texto nada más abrirse. No se incluyen las imágenes de Manga109 ni sus JSON derivados; el uso del peso es académico y no comercial.
-- **Carga**: `panelclean/yolo.py` usa `onnxruntime` con `DmlExecutionProvider` en Windows (RX 7600) y cae a CPU si no hay DirectML.
+- **Carga**: `panelclean/yolo.py` usa `onnxruntime` con el proveedor CPU, igual en Windows y Linux, como el resto de la aplicación.
 - **Tamaño de entrada**: `TAMANO = 960` en `panelclean/yolo.py`; debe coincidir con el `imgsz` usado al exportar.
 - **Respaldo**: si YOLO no propone ninguna región, `app.py` vuelve al detector clásico (`puntuar_candidatos`).
 

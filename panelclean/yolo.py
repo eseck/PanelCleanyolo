@@ -4,7 +4,7 @@ Carga un modelo YOLOv8 exportado a ONNX y devuelve regiones compatibles con
 ``panelclean.vision.Region``. Se activa automáticamente si existe
 ``panelclean/modelo_texto_yolo.onnx``.
 
-La inferencia usa DirectML en Windows (RX 7600) y cae a CPU si no está disponible.
+La inferencia usa ONNX Runtime con los proveedores disponibles en cada equipo.
 La página completa se ajusta a TAMANO×TAMANO sin deformar y se procesa de una vez.
 """
 
@@ -29,8 +29,8 @@ NMS_IOU = 0.5
 
 @lru_cache(maxsize=1)
 def _sesion() -> ort.InferenceSession:
-    proveedores = ['DmlExecutionProvider', 'CPUExecutionProvider']
-    return ort.InferenceSession(str(MODELO), providers=proveedores)
+    """Sesión ONNX en CPU, con el mismo comportamiento en Windows y Linux."""
+    return ort.InferenceSession(str(MODELO), providers=['CPUExecutionProvider'])
 
 
 def _letterbox(image: np.ndarray) -> tuple[np.ndarray, float, int, int]:

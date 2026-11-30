@@ -25,11 +25,11 @@ Proyecto del curso TEL-328 Procesamiento Digital de Imágenes (UTFSM, 2026).
 
 | | |
 |---|---|
-| Sistema | Windows 10 u 11 (recomendado, para usar la GPU AMD con DirectML), o Linux, probado en Fedora |
+| Sistema | Windows 10 u 11, o Linux, probado en Fedora |
 | Python | 3.10 o superior |
 | Pantalla | 1366 × 768 o más |
 | Espacio | Unos 50 MB la carpeta del proyecto, unos 200 MB más al instalar y unos 30 MB para el modelo YOLO |
-| Internet | Solo la primera vez, para descargar NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime-directml` |
+| Internet | Solo la primera vez, para descargar NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime` |
 
 Todo lo que instala PanelClean queda dentro de su propia carpeta (en `.venv`). No modifica el Python del sistema.
 
@@ -219,7 +219,7 @@ Al elegir un PDF, PanelClean pregunta qué páginas abrir: por ejemplo `1-20`, o
 **Detectar texto** usa el detector YOLO activo, un modelo entrenado con páginas de manga reales y casos difíciles generados localmente:
 
 1. El modelo mira la página completa y propone directamente un rectángulo por bloque de texto. No depende de que el papel rodee a las letras, así que puede proponer diálogos sobre dibujo, letras pequeñas y texto claro sobre fondo oscuro.
-2. Funciona a 960 × 960 px con `onnxruntime`. En Windows usa la GPU AMD mediante DirectML; en Linux cae a CPU. Si no propone ninguna región, PanelClean recurre al detector clásico de rasgos como respaldo.
+2. Funciona a 960 × 960 px con `onnxruntime`, igual en Windows que en Linux. Si no propone ninguna región, PanelClean recurre al detector clásico de rasgos como respaldo.
 
 Los rectángulos propuestos se muestran igual que antes: seguros en malva y dudosos en naranja. Bajo el botón **Detectar texto** hay un desplegable **Detector** con tres opciones: **YOLO** (usa `modelo_texto_yolo.onnx`), **Clásico** (usa `modelo_texto.yml`) y **Automático** (YOLO si está disponible). Al cambiarlo, vuelve a pulsar **Detectar texto**. El detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md).
 
