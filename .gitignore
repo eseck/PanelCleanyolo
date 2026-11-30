@@ -35,6 +35,7 @@ evaluacion/resultados/sintetico_dificil/
 
 # Temporales del trabajo
 *.tmp
+*.antes_yolo.xlsx
 panel_out.txt
 test_out.txt
 test_output.txt
