@@ -26,6 +26,7 @@ evaluacion/resultados/*.png
 
 # Modelos y pesos generados localmente (se conserva solo el detector clásico versionado)
 panelclean/*.onnx
+!panelclean/modelo_texto_yolo.onnx
 panelclean/modelo_texto_*.yml
 panelclean/modelo_texto.bak.yml
 !panelclean/modelo_texto.yml

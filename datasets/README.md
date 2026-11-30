@@ -39,7 +39,7 @@ El uso es académico (curso TEL-328, UTFSM). La licencia no permite usar este ma
 | Origen | Manga109, versión 2026_05_21. Condiciones completas en [`Manga109_released_2026_05_21/readme.txt`](Manga109_released_2026_05_21/readme.txt) |
 | Uso en PanelClean | Entrenamiento y evaluación del detector YOLO; 600 páginas de entrenamiento y 117 de validación, más ejemplos sintéticos derivados |
 | Licencia / condiciones | **Uso académico y no comercial**. No se puede transferir a terceros. No se incluye en el repositorio ni se sube a uno público |
-| Derivados | `datasets/yolo_manga/`, `annotation.json`, `candidatos_manga109.*` y `candidatos_sinteticos_dificiles.*` también quedan fuera de Git |
+| Derivados | `datasets/yolo_manga/`, `annotation.json`, `candidatos_manga109.*` y `candidatos_sinteticos_dificiles.*` quedan fuera de Git. El único artefacto derivado incluido es `panelclean/modelo_texto_yolo.onnx`, para uso académico y no comercial |
 
 Si se muestran imágenes de Manga109 en un trabajo académico, hay que indicar «courtesy of [Author]» y reconocer el uso de Manga109. Además se debe citar el trabajo relacionado:
 

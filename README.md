@@ -2,7 +2,7 @@
 
 Aplicación de escritorio para limpiar el texto de los globos de manga: separa las letras del dibujo, reconoce el tipo de fondo que hay detrás y elige cómo reconstruirlo. Antes de guardar se puede revisar y corregir todo, y deshacer las limpiezas.
 
-Proyecto del curso TEL-328 Procesamiento Digital de Imágenes (UTFSM, 2026) · versión 0.3.1-beta · **código YOLO incluido (pesos derivados de Manga109 no incluidos)**.
+Proyecto del curso TEL-328 Procesamiento Digital de Imágenes (UTFSM, 2026) · versión 0.3.1-beta · **detector YOLO listo para usar (ONNX incluido)**.
 
 - **[Manual de instalación y usuario](MANUAL.md)**, con capturas (también en PDF: [`docs/Manual_PanelClean.pdf`](docs/Manual_PanelClean.pdf)).
 - **[Documento de análisis y diseño](docs/Documento_Analisis_Diseno_PanelClean.pdf)** (PDF): requisitos, planificación, arquitectura, módulos, interfaces y resultados. También en Word: [`Documento de análisis y diseño PanelClean.docx`](Documento%20de%20an%C3%A1lisis%20y%20dise%C3%B1o%20PanelClean.docx).
@@ -49,7 +49,7 @@ Con varias hojas abiertas aparece una tira de miniaturas: `Procesar todas` detec
 
 ## Estado de la beta
 
-La versión actual cubre el flujo completo. El fork incluye el código del detector YOLOv8n y las instrucciones para entrenarlo, pero **no incluye los pesos `.onnx`**: derivan de Manga109, cuyas condiciones prohíben redistribuir los datos. Sin ese archivo, la app usa automáticamente el detector clásico de `modelo_texto.yml`. Si generas el ONNX en local con tu copia académica de Manga109, el detector YOLO dio precisión 0.952, recall 0.912 y mAP50 0.956 en validación, y cubrió 156 de 178 cajas en las 10 imágenes difíciles. Todavía pueden fallar letras muy pequeñas, algo de texto sobre dibujo y algunos caracteres blancos sobre negro; por eso la máscara se muestra antes de limpiar y los casos dudosos quedan en naranja. El detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md), en la sección 10 del [manual](MANUAL.md) y en los [resultados](evaluacion/resultados/resumen.md) del detector clásico.
+La versión actual cubre el flujo completo. El fork incluye el código del detector YOLOv8n y su peso `panelclean/modelo_texto_yolo.onnx` (960 × 960), exportado para que la aplicación detecte texto nada más abrirse. No incluye las imágenes de Manga109 ni sus JSON derivados: el peso es el único artefacto incluido y su uso es académico y no comercial. El detector YOLO dio precisión 0.952, recall 0.912 y mAP50 0.956 en validación, y cubrió 156 de 178 cajas en las 10 imágenes difíciles. Todavía pueden fallar letras muy pequeñas, algo de texto sobre dibujo y algunos caracteres blancos sobre negro; por eso la máscara se muestra antes de limpiar y los casos dudosos quedan en naranja. El detalle está en [`evaluacion/YOLO.md`](evaluacion/YOLO.md), en la sección 10 del [manual](MANUAL.md) y en los [resultados](evaluacion/resultados/resumen.md) del detector clásico.
 
 Para volver al detector clásico: renombra `panelclean/modelo_texto_yolo.onnx` (por ejemplo a `modelo_texto_yolo.off`). La app usará entonces `modelo_texto.yml` automáticamente; si además se exportó a otro tamaño, ajusta `TAMANO` en `panelclean/yolo.py`.
 
@@ -59,7 +59,7 @@ Para volver al detector clásico: renombra `panelclean/modelo_texto_yolo.onnx` (
 |---|---|
 | `INICIAR_WINDOWS.bat`, `INICIAR_LINUX.sh` | Lanzadores: instalan lo necesario la primera vez y abren la aplicación |
 | `main.py`, `requirements.txt` | Punto de entrada y dependencias (NumPy, OpenCV, Pillow, pypdfium2 y `onnxruntime-directml`) |
-| `panelclean/` | La aplicación: `vision.py` (máscara, fondo y limpieza), `yolo.py` (detector ONNX), `app.py` (interfaz), `pdf.py` (lectura de PDF) y `modelo_texto.yml` (detector clásico incluido). Los archivos `modelo_texto_yolo*.onnx` se generan en local y están ignorados por Git |
+| `panelclean/` | La aplicación: `vision.py` (máscara, fondo y limpieza), `yolo.py` (detector ONNX), `app.py` (interfaz), `pdf.py` (lectura de PDF), `modelo_texto_yolo.onnx` (detector activo incluido) y `modelo_texto.yml` (detector clásico de respaldo) |
 | `tests/` | Pruebas automáticas |
 | `evaluacion/` | Evaluación de las metas del Hito 1 y del detector YOLO ([detalle](evaluacion/README.md), [YOLO](evaluacion/YOLO.md)) |
 | `ETIQUETAR_WINDOWS.bat` | Abre la herramienta para etiquetar el fondo de regiones reales (la usa la evaluación) |
